@@ -7,83 +7,49 @@ from LSP.plugin import OnPreStartContext
 from LSP.plugin import Promise
 from LSP.protocol import Location
 from LSP.protocol import LSPAny
-from shutil import which
+from lsp_utils import download_and_extract_github_asset
+from lsp_utils import InstallDirectory
+from lsp_utils import PlatformAssets
+from lsp_utils import select_platform_asset
 from typing_extensions import override
-import os
 import sublime
-import urllib.request
 
 MARKSMAN_TAG = '2026-02-08'
-MARKSMAN_RELEASES_BASE = 'https://github.com/artempyanykh/marksman/releases/download/{tag}/{platform}'
-USER_AGENT = 'Sublime Text LSP'
-
-
-def marksman_binary() -> str | None:
-    platform_arch = '{}_{}'.format(sublime.platform(), sublime.arch())
-    if platform_arch in {'osx_x64', 'osx_arm64'}:
-        return 'marksman-macos'
-    if platform_arch == 'windows_x64':
-        return 'marksman.exe'
-    if platform_arch == 'linux_arm64':
-        return 'marksman-linux-arm64'
-    if platform_arch == 'linux_x64':
-        return 'marksman-linux-x64'
-    return None
+MARKSMAN_REPOSITORY = 'artempyanykh/marksman'
+MARKSMAN_ASSETS: PlatformAssets = {
+    'linux-arm64': 'marksman-linux-arm64',
+    'linux-x64': 'marksman-linux-x64',
+    'osx': 'marksman-macos',
+    # There's no Windows ARM64 build. The x64 one runs emulated.
+    'windows-arm64': 'marksman.exe',
+    'windows-x64': 'marksman.exe',
+}
+MARKSMAN_BINARY = 'marksman.exe' if sublime.platform() == 'windows' else 'marksman'
 
 
 class Marksman(LspPlugin):
     @classmethod
     @override
     def on_pre_start_async(cls, context: OnPreStartContext) -> None:
-        if cls.needs_update_or_installation():
-            cls.install_or_update()
-        context.variables['marksman_bin'] = marksman_binary() or 'unsupported_platform'
-
-    @classmethod
-    def storage_path(cls) -> str:
-        return str(cls.plugin_storage_path)
-
-    @classmethod
-    def marksman_path(cls) -> str:
-        return os.path.join(cls.storage_path(), 'bin', marksman_binary() or 'unsupported_platform')
-
-    @classmethod
-    def server_version(cls) -> str:
-        return MARKSMAN_TAG
-
-    @classmethod
-    def current_server_version(cls) -> str | None:
-        try:
-            with open(os.path.join(cls.storage_path(), 'VERSION'), 'r') as fp:
-                return fp.read()
-        except Exception:
-            return None
-
-    @classmethod
-    def needs_update_or_installation(cls) -> bool:
-        if marksman_binary() is None:
-            raise ValueError('Platform "{} ({})" is not supported'.format(sublime.platform(), sublime.arch()))
-        return which(cls.marksman_path()) is None or cls.current_server_version() != cls.server_version()
-
-    @classmethod
-    def install_or_update(cls) -> None:
-        marksman_path = cls.marksman_path()
-        os.makedirs(os.path.dirname(marksman_path), exist_ok=True)
-        bin_url = MARKSMAN_RELEASES_BASE.format(tag=cls.server_version(), platform=marksman_binary())
-        req = urllib.request.Request(
-            bin_url,
-            data=None,
-            headers={
-                'User-Agent': USER_AGENT
-            }
+        asset = select_platform_asset(MARKSMAN_ASSETS)
+        storage_path = cls.plugin_storage_path
+        install_dir = InstallDirectory(
+            storage_path,
+            'server',
+            MARKSMAN_TAG,
+            asset,
+            # unversioned directory used by previous releases
+            legacy_dirs=[storage_path / 'bin'],
         )
-        with urllib.request.urlopen(req) as fp:
-            with open(marksman_path, 'wb') as f:
-                f.write(fp.read())
-
-        os.chmod(marksman_path, 0o700)
-        with open(os.path.join(cls.storage_path(), 'VERSION'), 'w') as fp:
-            fp.write(cls.server_version())
+        server_dir = install_dir.install(
+            lambda path: download_and_extract_github_asset(
+                MARKSMAN_REPOSITORY, MARKSMAN_TAG, asset, path, filename=MARKSMAN_BINARY,
+                executables=[MARKSMAN_BINARY]
+            )
+        )
+        # The version file of the unversioned installation used by previous releases.
+        (storage_path / 'VERSION').unlink(missing_ok=True)
+        context.variables['server_path'] = str(server_dir / MARKSMAN_BINARY)
 
     @command_handler('marksman.findReferences')
     def on_find_references(self, arguments: list[LSPAny] | None) -> Promise[None]:

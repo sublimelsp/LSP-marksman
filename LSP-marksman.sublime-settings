@@ -1,5 +1,5 @@
 {
-    "command": ["${storage_path}/LSP-marksman/bin/${marksman_bin}"],
+    "command": ["${server_path}"],
     "selector": "text.html.markdown",
     "initialization_options": {
         // How text is synced between this client and the server.
