@@ -14,7 +14,7 @@ from lsp_utils import select_platform_asset
 from typing_extensions import override
 import sublime
 
-MARKSMAN_TAG = '2026-02-08'
+MARKSMAN_TAG = '2026-12-18'
 MARKSMAN_REPOSITORY = 'artempyanykh/marksman'
 MARKSMAN_ASSETS: PlatformAssets = {
     'linux-arm64': 'marksman-linux-arm64',
